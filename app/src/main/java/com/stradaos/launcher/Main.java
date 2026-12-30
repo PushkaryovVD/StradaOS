@@ -3725,11 +3725,12 @@ public class Main extends Activity {
         place(card, hud, 12, 12, mapW - 24, 72);
 
         // 2.18: qué botones de conexión se ven (Reinaldo, MIGSGx #12). Con uno o ninguno, el clima usa el espacio libre.
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = prefs.getString("conn_buttons", premium ? "both" : "apps");
         // Carbono: Android Auto y CarPlay van en la barra de arriba (el reproductor y el clima flotan abajo del mapa)
         boolean carbT = premium && (Prem.carb() || Prem.cards() || Prem.cockpit() || Prem.mirage() || Prem.arco());   // Arco: van en su columna
         boolean showAa = !carbT && ("both".equals(cm) || "aa".equals(cm)), showCp = !carbT && ("both".equals(cm) || "cp".equals(cm));
-        int nBtn = (showAa ? 1 : 0) + (showCp ? 1 : 0);
+        boolean showApps = !carbT && "apps".equals(cm);
+        int nBtn = showApps ? 2 : (showAa ? 1 : 0) + (showCp ? 1 : 0);
         // Aurora con su cabecera: el clima ya tiene su tarjeta arriba (con «Solo mapa» vuelve al panel)
         boolean wx = nBtn < 2 && prefs.getBoolean("weather_on", true) && !(premium && !mapOnly);
         boolean hasPanel = nBtn > 0 || wx;
@@ -3852,6 +3853,12 @@ public class Main extends Activity {
             x += w + 8;
         }
         if (!carbT) aaSubTv = aaBtnTv;
+        final View[] quick = new View[showApps ? 2 : 0];
+        for (int k = 0; k < quick.length; k++) {
+            quick[k] = quickButton(k + 1);
+            place(panel, quick[k], x, 10, slotW, 64);
+            x += slotW + 8;
+        }
         panelWx = null;
         if (wx) buildPanelWeather(panel, x, nBtn == 0 ? fullW : slotW, nBtn == 0);
 
@@ -3912,6 +3919,7 @@ public class Main extends Activity {
             }
         };
         if (panelWx != null) panelWx.setOnTouchListener(swipeDown);
+        for (View q : quick) q.setOnTouchListener(swipeDown);
         if (aa != null) {
             aa.setOnTouchListener(swipeDown);
             aa.setOnClickListener(new View.OnClickListener() {
@@ -4136,6 +4144,36 @@ public class Main extends Activity {
         col.addView(sub);
         b.addView(col, new LinearLayout.LayoutParams(-1, -2));
         b.setTag(sub);
+        return b;
+    }
+
+    /** Botón del panel del mapa con una app elegida por el usuario: tocar la abre, dejar presionado la cambia. */
+    private View quickButton(final int n) {
+        final String key = "quick_" + n;
+        String saved = prefs.getString(key, null);
+        final boolean ok = saved != null && compOk(saved);
+        LinearLayout b = new LinearLayout(this);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setBackground(round(BTN, 14));
+        b.setPadding((int) (12 * s), 0, (int) (8 * s), 0);
+        Drawable d = ok ? appIcon(saved) : null;
+        ImageView pic = d != null ? new ImageView(this) : icon("apps", 30);
+        if (d != null) pic.setImageDrawable(d);
+        b.addView(pic, new LinearLayout.LayoutParams((int) (34 * s), (int) (34 * s)));
+        TextView title = tv(ok ? labelOf(saved) : "Elegir app", 15, TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPadding((int) (10 * s), 0, 0, 0);
+        b.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        final Runnable pick = new Runnable() { public void run() {
+            pickFor(key, "Botón " + n, new Runnable() { public void run() { rebuild(); } });
+        } };
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (!ok || !launchSaved(key)) pick.run(); }
+        });
+        b.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) { pick.run(); return true; }
+        });
         return b;
     }
 
@@ -4658,7 +4696,16 @@ public class Main extends Activity {
         String t = dockTarget(i);
         if (t.startsWith("app:")) return labelOf(t.substring(4));
         String id = t.substring(3);
+        String bound = boundApp(id);
+        if (bound != null) return labelOf(bound);
         return "web".equals(id) ? "Navegador" : dockFn(id)[1];
+    }
+
+    /** App que el usuario vinculó a una función (Radio, Bluetooth…): el botón muestra su nombre e ícono. null = ninguna. */
+    private String boundApp(String id) {
+        String key = "music".equals(id) ? "music_app" : "nav".equals(id) ? "nav_app" : ACC_KEYS.contains(id) ? id : null;
+        String c = key == null ? null : prefs.getString(key, null);
+        return c != null && !"internal".equals(c) && compOk(c) ? c : null;
     }
 
     /** Pack de íconos elegido (2.19); null = íconos de siempre. */
@@ -4817,7 +4864,8 @@ public class Main extends Activity {
             LinearLayout b = new LinearLayout(this);
             b.setOrientation(LinearLayout.VERTICAL);
             b.setGravity(Gravity.CENTER_HORIZONTAL);
-            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : appStyle ? fnAppIcon(t.substring(3)) : null;
+            String bound = t.startsWith("fn:") ? boundApp(t.substring(3)) : null;
+            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : bound != null ? appIcon(bound) : appStyle ? fnAppIcon(t.substring(3)) : null;
             if (appIc != null) {
                 FrameLayout f = new FrameLayout(this);
                 GradientDrawable g = new GradientDrawable();
@@ -5928,7 +5976,8 @@ public class Main extends Activity {
         for (int i = 0; i < n; i++) {
             final int idx = i;
             String t = dockTarget(i);
-            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : appStyle ? fnAppIcon(t.substring(3)) : null;
+            String bound = t.startsWith("fn:") ? boundApp(t.substring(3)) : null;
+            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : bound != null ? appIcon(bound) : appStyle ? fnAppIcon(t.substring(3)) : null;
             FrameLayout b = new FrameLayout(this);
             View inner;
             if (appIc != null) {
@@ -11894,7 +11943,8 @@ public class Main extends Activity {
         for (int i = 0; i < n; i++) {
             final int idx = i;
             String t = dockTarget(i);
-            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : appStyle ? fnAppIcon(t.substring(3)) : null;
+            String bound = t.startsWith("fn:") ? boundApp(t.substring(3)) : null;
+            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : bound != null ? appIcon(bound) : appStyle ? fnAppIcon(t.substring(3)) : null;
             FrameLayout b = new FrameLayout(this);
             View inner;
             if (appIc != null) {
@@ -12339,7 +12389,8 @@ public class Main extends Activity {
         for (int i = 0; i < n; i++) {
             final int idx = i;
             String t = dockTarget(i);
-            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : appStyle ? fnAppIcon(t.substring(3)) : null;
+            String bound = t.startsWith("fn:") ? boundApp(t.substring(3)) : null;
+            Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : bound != null ? appIcon(bound) : appStyle ? fnAppIcon(t.substring(3)) : null;
             FrameLayout b = new FrameLayout(this);
             ImageView iv;
             float sz = ic;
@@ -13300,9 +13351,9 @@ public class Main extends Activity {
     static final String[] MUSIC_PKGS = {"com.spotify.music", "in.krosbits.musicolet", "com.google.android.apps.youtube.music",
         "com.maxrave.simpmusic", "com.maxmpz.audioplayer", "org.videolan.vlc", "deezer.android.app", "com.amazon.mp3",
         "com.apple.android.music", "com.soundcloud.android", "com.google.android.youtube", "com.aspiro.tidal", "com.zionhuang.music",
-        "it.vfsfitvnm.vimusic", "app.vitune.android", "com.kapp.youtube.final"};
+        "it.vfsfitvnm.vimusic", "app.vitune.android", "com.kapp.youtube.final", "ru.yandex.music"};
     static final String[] NAV_PKGS = {"com.waze", "com.google.android.apps.maps", "com.google.android.apps.mapslite", "com.sygic.aura",
-        "net.osmand", "net.osmand.plus", "app.organicmaps", "com.mapswithme.maps.pro", "com.here.app.maps", "ru.yandex.yandexnavi",
+        "net.osmand", "ru.dublgis.dgismobile", "ru.yandex.yandexmaps", "net.osmand.plus", "app.organicmaps", "com.mapswithme.maps.pro", "com.here.app.maps", "ru.yandex.yandexnavi",
         "com.huawei.maps.app", "cz.seznam.mapy", "com.tomtom.gplay.navapp", "com.navitel", "com.magicearth.app"};
 
     private String firstInstalled(String[] pkgs) {
@@ -17661,10 +17712,10 @@ public class Main extends Activity {
     /** Botones del mapa del inicio (conexión, navegador, velocímetro sobre el mapa). Desde la 2.42 están en Mapa y clima. */
     private void secMapButtons(LinearLayout body) {
         LinearLayout mp = section(body, "Botones del mapa");
-        final String[] connKeys = {"both", "aa", "cp", "none"};
+        final String[] connKeys = {"apps", "both", "aa", "cp", "none"};
         choice(mp, "Botones de conexión", "Con uno o ninguno, el clima ocupa el espacio libre del mapa",
-            new String[]{"Android Auto y CarPlay", "Solo Android Auto", "Solo CarPlay", "Ninguno"},
-            Math.max(0, java.util.Arrays.asList(connKeys).indexOf(prefs.getString("conn_buttons", "both"))), new IntCb() { public void on(int i) {
+            new String[]{"Mis apps", "Android Auto y CarPlay", "Solo Android Auto", "Solo CarPlay", "Ninguno"},
+            Math.max(0, java.util.Arrays.asList(connKeys).indexOf(prefs.getString("conn_buttons", premium ? "both" : "apps"))), new IntCb() { public void on(int i) {
                 prefs.edit().putString("conn_buttons", connKeys[i]).apply(); rebuild();
             }});
         final int nbSize = prefs.getInt("nav_btn_size", 0);

@@ -2519,3 +2519,4 @@ Se cortó la conexión con el cable USB	Соединение с USB-кабеле
 El escáner no contesta: revisa que esté encendido y cerca	Сканер не отвечает: проверьте, что он включён и рядом
 No se pudo conectar con el escáner: revisa que la pantalla esté en su red Wi-Fi	Не удалось подключиться к сканеру: проверьте, что магнитола в его сети Wi-Fi
 Se cortó la conexión con el escáner	Соединение со сканером прервалось
+Mis apps	Мои приложения
