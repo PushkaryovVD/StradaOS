@@ -2520,3 +2520,5 @@ El escáner no contesta: revisa que esté encendido y cerca	Сканер не о
 No se pudo conectar con el escáner: revisa que la pantalla esté en su red Wi-Fi	Не удалось подключиться к сканеру: проверьте, что магнитола в его сети Wi-Fi
 Se cortó la conexión con el escáner	Соединение со сканером прервалось
 Mis apps	Мои приложения
+Botón 1	Кнопка 1
+Botón 2	Кнопка 2
