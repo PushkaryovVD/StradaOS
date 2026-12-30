@@ -6992,8 +6992,11 @@ public class Main extends Activity {
         return MapWin.possible() && (MapWin.supported(this) || prefs.getBoolean("map_win_force", false));
     }
 
+    /** Temas donde otra app puede ocupar el lugar del mapa: Cristal y el clásico. */
+    private boolean winHome() { return !premium || Prem.cristal(); }
+
     private boolean winReady() {
-        if (!(premium && Prem.cristal())) return false;
+        if (!winHome()) return false;
         if (winPkg() == null || !winOk() || board == null || root == null || !prefs.getBoolean("setup_done", false)) return false;
         if (getPackageName().endsWith(".debug") && prefs.getInt("sim_screen", 0) > 0) return false;
         return !(SDK >= 24 && isInMultiWindowMode());
@@ -7321,7 +7324,7 @@ public class Main extends Activity {
         if (welcome != null) delay = Math.max(delay, welcome.remaining() + 500);
         if (prefs.getString("boot_app", "").length() > 0 && SystemClock.elapsedRealtime() < 5 * 60000L) delay = Math.max(delay, 8000);
         h.postDelayed(new Runnable() { public void run() {
-            if (isFinishing() || !(premium && Prem.cristal())) return;
+            if (isFinishing() || !winHome()) return;
             winWant = true;
             winFails = 0;
             winSoon(0);
@@ -7332,6 +7335,7 @@ public class Main extends Activity {
 
     /** El lugar de la ventana en unidades del lienzo: lo que el panel y la barra de apps dejan libre. */
     private android.graphics.RectF winArea() {
+        if (!premium) return new android.graphics.RectF(mapX, mapY, mapX + mapW, mapY + mapH);
         float[] p = crPlaces(crRight(), crHid);
         if (vertical) return new android.graphics.RectF(0, 0, premW(), (crHid ? p[4] : p[1]) - CR_M);
         boolean rt = crRight();
@@ -7375,6 +7379,8 @@ public class Main extends Activity {
             } });
             winSeen.start(root.getWindowToken(), h);
         }
+        // clásico: la tarjeta del mapa se esconde entera; si no, asomaría alrededor de la ventana
+        if (!premium && mapCardView != null) mapCardView.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
         if (crPanel != null) {
             int v = on ? View.INVISIBLE : View.VISIBLE;
             for (View x : new View[]{crPill, crCtl, crStripBox, crObdBox}) if (x != null && x.getVisibility() != View.GONE) x.setVisibility(v);
@@ -7503,7 +7509,7 @@ public class Main extends Activity {
         return f;
     }
 
-    private String winBtnKey() { return "mapbtn_cristal" + (vertical ? "_v" : "_h"); }
+    private String winBtnKey() { return (premium ? "mapbtn_cristal" : "mapbtn_classic") + (vertical ? "_v" : "_h"); }
 
     /**
      * Lo lleva a su sitio: el guardado, o el de fábrica. Es el mismo con nuestro mapa y con la app, para que tocarlo dos veces
@@ -7519,7 +7525,9 @@ public class Main extends Activity {
             android.graphics.RectF no = winNo();
             if (no != null && no.contains(fx * root.getWidth(), fy * root.getHeight())) saved = false;   // al borde, winSpot lo corre un poco
         }
-        if (!saved) {
+        if (!saved && !premium) {
+            fx = 0.5f; fy = 0.04f;   // clásico: arriba en el centro, en la franja libre del reloj
+        } else if (!saved) {
             // al pie de las pestañas del panel (al lado de ellas en vertical), o encima de la pestañita si está escondido
             float[] q = crPlaces(crRight(), crHid);
             float x, y;
@@ -7617,11 +7625,14 @@ public class Main extends Activity {
 
     /** «Mapa del inicio»: el de StradaOS, Waze, Google Maps u otra app. */
     private void winPick() {
-        final String[] pk = {"", "com.waze", "com.google.android.apps.maps", null};
+        final String[] pk = {"", "com.waze", "com.google.android.apps.maps", "ru.dublgis.dgismobile", "ru.yandex.yandexmaps", "ru.yandex.yandexnavi"};
         final List<String> names = new ArrayList<String>(), vals = new ArrayList<String>();
         names.add(I18n.t("Mapa de StradaOS")); vals.add("");
         if (installed(pk[1])) { names.add("Waze"); vals.add(pk[1]); }
         if (installed(pk[2])) { names.add("Google Maps"); vals.add(pk[2]); }
+        if (installed(pk[3])) { names.add("2ГИС"); vals.add(pk[3]); }
+        if (installed(pk[4])) { names.add("Яндекс Карты"); vals.add(pk[4]); }
+        if (installed(pk[5])) { names.add("Яндекс Навигатор"); vals.add(pk[5]); }
         String cur = winPkg();
         if (cur != null && !vals.contains(cur)) { names.add(winLabel()); vals.add(cur); }
         names.add(I18n.t("Otra app…")); vals.add(null);
@@ -7676,7 +7687,7 @@ public class Main extends Activity {
 
     /** Ajustes → Mapa y clima (solo con el tema Cristal). */
     private void winSettings(LinearLayout body) {
-        if (!(premium && Prem.cristal())) return;
+        if (!winHome()) return;
         LinearLayout c = section(body, "Mapa del inicio");
         String p = winPkg();
         row(c, "Qué mapa se ve", "El de StradaOS o una app como Waze o Google Maps, que se abre sola al encender", p == null ? I18n.t("Mapa de StradaOS") : winLabel(),
