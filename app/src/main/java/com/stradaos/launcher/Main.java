@@ -4127,6 +4127,12 @@ public class Main extends Activity {
     }
 
     /** Botón de proyección: ícono + título + subtítulo (el subtítulo se guarda en getTag()). */
+    /** Temas con su propia columna de conexión: no tienen botones de apps propias, «apps» vale como «both». */
+    private String themeConn() {
+        String v = prefs.getString("conn_buttons", "both");
+        return "apps".equals(v) ? "both" : v;
+    }
+
     private View projButton(String ic, String title, int color, boolean filled) {
         LinearLayout b = new LinearLayout(this);
         b.setGravity(Gravity.CENTER_VERTICAL);
@@ -4824,6 +4830,38 @@ public class Main extends Activity {
         }
     }
 
+    /** Ícono de la barra clásica: cuadro redondeado de color; el ícono de una app lo llena entero. */
+    private View dockTile(String id, Drawable appIc, float d) {
+        FrameLayout f = new FrameLayout(this);
+        int in;
+        if (appIc != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(appIc);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            in = (int) (d * 0.92f * s);
+            f.addView(iv, new FrameLayout.LayoutParams(in, in, Gravity.CENTER));
+            return f;
+        }
+        int a, z;
+        if ("radio".equals(id)) { a = 0xFFFF9A4D; z = 0xFFF4622A; }
+        else if ("bt".equals(id)) { a = 0xFF4DA3FF; z = 0xFF1C6FE0; }
+        else if ("cam".equals(id)) { a = 0xFFB07CFF; z = 0xFF7B46E0; }
+        else if ("web".equals(id)) { a = 0xFF35D0C0; z = 0xFF0F9C9A; }
+        else if ("files".equals(id)) { a = 0xFFFFC94D; z = 0xFFF09A14; }
+        else if ("settings".equals(id)) { a = 0xFF9AA5B5; z = 0xFF5E6A7D; }
+        else if ("music".equals(id)) { a = 0xFFFF6B8F; z = 0xFFE0325F; }
+        else if ("nav".equals(id) || "nav_home".equals(id) || "nav_work".equals(id)) { a = 0xFF5FD97A; z = 0xFF22A447; }
+        else { a = 0xFF7C8CFF; z = 0xFF4A56D6; }
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{a, z});
+        g.setCornerRadius(d * 0.26f * s);
+        f.setBackground(g);
+        ImageView iv = icon(dockFn(id)[2], d * 0.52f);
+        iv.setColorFilter(Color.WHITE);
+        in = (int) (d * 0.52f * s);
+        f.addView(iv, new FrameLayout.LayoutParams(in, in, Gravity.CENTER));
+        return f;
+    }
+
     private void buildDock() {
         // tamaños según la barra: normal (como siempre), compacta (menos alta) o lateral (botones al costado)
         // 2.19: cantidad de botones (4 a 10) y tamaño de los íconos (Tinoyevski #18, MIGSGx #12). 7 y normal = lo de siempre.
@@ -4857,6 +4895,11 @@ public class Main extends Activity {
             View rail = new View(this);
             rail.setBackground(round(DOCK, 20));
             place(board, rail, railX, 12, RAIL, boardH - 24);
+        } else if (!premium) {
+            // clásico (como CasaOS): las apps sobre una bandeja redondeada
+            View tray = new View(this);
+            tray.setBackground(round(CARD, 24));
+            place(board, tray, 16, dockTop + 6, 992 + ex, Math.min(122, boardH - dockTop - 12));
         }
         for (int i = 0; i < n; i++) {
             final int idx = i;
@@ -4866,7 +4909,9 @@ public class Main extends Activity {
             b.setGravity(Gravity.CENTER_HORIZONTAL);
             String bound = t.startsWith("fn:") ? boundApp(t.substring(3)) : null;
             Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : bound != null ? appIcon(bound) : appStyle ? fnAppIcon(t.substring(3)) : null;
-            if (appIc != null) {
+            if (!premium) {
+                b.addView(dockTile(t.startsWith("fn:") ? t.substring(3) : dockDefault(i), appIc, cs), new LinearLayout.LayoutParams((int) (cs * s), (int) (cs * s)));
+            } else if (appIc != null) {
                 FrameLayout f = new FrameLayout(this);
                 GradientDrawable g = new GradientDrawable();
                 g.setShape(GradientDrawable.OVAL);
@@ -6241,7 +6286,7 @@ public class Main extends Activity {
         }
         LinearLayout proj = new LinearLayout(this);
         proj.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = themeConn();
         aaBtnTv = null; aaSubTv = null; cpSubTv = null;
         if ("both".equals(cm) || "aa".equals(cm)) {
             LinearLayout aa = carbProj("navigation", "Android Auto", true);
@@ -6319,7 +6364,7 @@ public class Main extends Activity {
     private View cardsDockItem(final int i, float isz, boolean label) {
         String t = dockTarget(i);
         boolean appStyle = "apps".equals(prefs.getString("dock_style", "circle"));
-        Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : appStyle ? fnAppIcon(t.substring(3)) : null;
+        Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : boundApp(t.substring(3)) != null ? appIcon(boundApp(t.substring(3))) : appStyle ? fnAppIcon(t.substring(3)) : null;
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
@@ -7380,7 +7425,7 @@ public class Main extends Activity {
             winSeen.start(root.getWindowToken(), h);
         }
         // clásico: la tarjeta del mapa se esconde entera; si no, asomaría alrededor de la ventana
-        if (!premium && mapCardView != null) mapCardView.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        if (!premium && mapCardView != null) mapCardView.setVisibility(on && winShown ? View.INVISIBLE : View.VISIBLE);
         if (crPanel != null) {
             int v = on ? View.INVISIBLE : View.VISIBLE;
             for (View x : new View[]{crPill, crCtl, crStripBox, crObdBox}) if (x != null && x.getVisibility() != View.GONE) x.setVisibility(v);
@@ -8154,7 +8199,7 @@ public class Main extends Activity {
     /** Un botón de la barra: la app con su ícono, o la función en su círculo de color. */
     private View crDockItem(String target, float isz) {
         boolean appStyle = "apps".equals(prefs.getString("dock_style", "circle"));
-        Drawable d = target.startsWith("app:") ? appIcon(target.substring(4)) : appStyle ? fnAppIcon(target.substring(3)) : null;
+        Drawable d = target.startsWith("app:") ? appIcon(target.substring(4)) : boundApp(target.substring(3)) != null ? appIcon(boundApp(target.substring(3))) : appStyle ? fnAppIcon(target.substring(3)) : null;
         FrameLayout f = new FrameLayout(this);
         View ic;
         float z;
@@ -9420,7 +9465,7 @@ public class Main extends Activity {
     private View mirageDockItem(final int i, float isz, boolean label) {
         String t = dockTarget(i);
         boolean appStyle = "apps".equals(prefs.getString("dock_style", "circle"));
-        Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : appStyle ? fnAppIcon(t.substring(3)) : null;
+        Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : boundApp(t.substring(3)) != null ? appIcon(boundApp(t.substring(3))) : appStyle ? fnAppIcon(t.substring(3)) : null;
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
@@ -9469,7 +9514,7 @@ public class Main extends Activity {
             View ic;
             String tg = dockTarget(i);
             boolean appStyle = "apps".equals(prefs.getString("dock_style", "circle"));
-            Drawable appIc = drawer ? null : tg.startsWith("app:") ? appIcon(tg.substring(4)) : appStyle ? fnAppIcon(tg.substring(3)) : null;
+            Drawable appIc = drawer ? null : tg.startsWith("app:") ? appIcon(tg.substring(4)) : boundApp(tg.substring(3)) != null ? appIcon(boundApp(tg.substring(3))) : appStyle ? fnAppIcon(tg.substring(3)) : null;
             float is;
             if (appIc != null) {
                 ImageView iv = new ImageView(this);
@@ -9906,7 +9951,7 @@ public class Main extends Activity {
         greetTv = tv("", 13, MUTED, false);   // no se muestra (el reloj lo actualiza)
         LinearLayout proj = new LinearLayout(this);
         proj.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = themeConn();
         aaBtnTv = null; aaSubTv = null; cpSubTv = null;
         if ("both".equals(cm) || "aa".equals(cm)) {
             LinearLayout aa = carbProj("navigation", "Android Auto", true);
@@ -10475,7 +10520,7 @@ public class Main extends Activity {
     private android.animation.ValueAnimator arAnim;
 
     private float arConnH() {
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = themeConn();
         int n = "both".equals(cm) ? 2 : "aa".equals(cm) || "cp".equals(cm) ? 1 : 0;
         return n == 0 ? 0 : 12 + 16 + 8 + n * 56 + (n - 1) * 8 + 12;
     }
@@ -11249,7 +11294,7 @@ public class Main extends Activity {
         h.setText(I18n.t("Conexión").toUpperCase(I18n.loc));
         if (SDK >= 21) h.setLetterSpacing(0.08f);   // API 21: en Android 4 la llamada cierra la app aunque sea con 0
         place(card, h, 16, 12, arCnW - 32, 16);
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = themeConn();
         float y = 12 + 16 + 8;
         if ("both".equals(cm) || "aa".equals(cm)) {
             LinearLayout aa = arConnBtn("navigation", "Android Auto", true);
@@ -11573,7 +11618,7 @@ public class Main extends Activity {
         // Android Auto y CarPlay: siempre a la vista en la barra, centrados sobre la tarjeta del vehículo en horizontal
         LinearLayout proj = new LinearLayout(this);
         proj.setGravity(vertical ? Gravity.LEFT | Gravity.CENTER_VERTICAL : Gravity.CENTER);
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = themeConn();
         aaBtnTv = null; aaSubTv = null; cpSubTv = null;
         if ("both".equals(cm) || "aa".equals(cm)) {
             LinearLayout aa = carbProj("navigation", "Android Auto", true);
@@ -13839,6 +13884,7 @@ public class Main extends Activity {
     }
 
     private void startInternalNav(final Nav.Place dest) {
+        if (!premium && winWant) { winWant = false; winSoon(0); }   // los giros se ven en nuestro mapa
         List<Nav.Place> stops = new ArrayList<Nav.Place>(pendingStops.size() + 1);
         stops.addAll(pendingStops);
         stops.add(dest);
@@ -16985,7 +17031,7 @@ public class Main extends Activity {
 
         // mismas reglas que la pantalla de inicio, para que la miniatura muestre lo que de verdad aparece
         boolean navShown = prefs.getInt("nav_btn_size", 0) != 3;
-        String cm = prefs.getString("conn_buttons", "both");
+        String cm = themeConn();
         boolean hasPanel = !"none".equals(cm) || prefs.getBoolean("weather_on", true);
         boolean labels = prefs.getBoolean("dock_labels", true);
         boolean forceCompact = portrait && vertical && shortVertical;
@@ -17967,7 +18013,7 @@ public class Main extends Activity {
         LinearLayout r = section(body, "Restablecer");
         row(r, "Restablecer accesos", "La barra vuelve a lo de siempre y se buscan las apps de fábrica", null, new Runnable() { public void run() {
             SharedPreferences.Editor e = prefs.edit();
-            for (String k : new String[]{"radio", "bt", "cam", "files", "settings", "aa", "web", "carplay", "music_app", "nav_app"}) e.remove(k);
+            for (String k : new String[]{"radio", "bt", "cam", "files", "settings", "aa", "web", "carplay", "music_app", "nav_app", "quick_1", "quick_2"}) e.remove(k);
             for (int i = 0; i < 10; i++) e.remove("dock_" + i).remove("dock_" + i + "_name");
             e.apply();
             toast("Accesos restablecidos");
@@ -20128,6 +20174,7 @@ public class Main extends Activity {
                 if (liveMap != null) liveMap.invalidate();
             }
             refreshStates();
+            if (ACC_KEYS.contains(key) || "music_app".equals(key) || "nav_app".equals(key)) rebuild();
             if (after != null) after.run();
             else if (settingsView != null) showSettings(settingsCat);
         }};
