@@ -2522,3 +2522,8 @@ Se cortó la conexión con el escáner	Соединение со сканеро�
 Mis apps	Мои приложения
 Botón 1	Кнопка 1
 Botón 2	Кнопка 2
+Estilo CasaOS	Стиль CasaOS
+Estilo	Стиль
+Como estaba	Как было
+Para el tema clásico. Siempre oscuro y con su propio color de acento	Для классической темы. Всегда тёмный, со своим цветом акцента
+Buscar…	Поиск…

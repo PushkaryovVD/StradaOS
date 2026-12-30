@@ -1158,6 +1158,11 @@ public class Main extends Activity {
                     if (mgLink != null) mgLink.debugTouch(Float.parseFloat(a[0]), Float.parseFloat(a[1]), Float.parseFloat(a[0]), Float.parseFloat(a[1]));
                 }
                 else if ("mirage-ampliar".equals(v)) mirageExpand();
+                else if (v.startsWith("casa:")) {
+                    // casa:mono|graphite|vibrancy|off: estilo CasaOS del tema clásico (quita el premium)
+                    String id = v.substring(5);
+                    if (Casa.known(id)) applyCasa(id);
+                }
                 else if (v.startsWith("tema-premium:")) {
                     // tema-premium:aurora lo aplica; «tema-premium:» lo quita
                     applyPremium(v.length() > 13 ? v.substring(13) : null);
@@ -1810,6 +1815,7 @@ public class Main extends Activity {
 
     private void build0(int W, int H) {
         if (getPackageName().endsWith(".debug")) android.util.Log.i("StradaCristal", "armar " + W + "x" + H);
+        if (!Casa.style.equals(casaWanted())) { applyThemeNow(); applyAccent(); }   // se puso o quitó un tema premium
         root.removeAllViews();
         idleView = null; idleClock = idleDate = idleSpeedTv = null; idleGauge = null;
         // versión de prueba: simular otra pantalla (p. ej. una ancha de 1920x720 en una tablet)
@@ -1823,10 +1829,12 @@ public class Main extends Activity {
             root.setBackgroundColor(Color.BLACK);
             View bg = new View(this);
             bg.setBackgroundColor(BG);
+            if (Casa.on()) bg.setBackground(Casa.wallpaper(getResources()));
             root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         } else {
             root.setPadding(0, 0, 0, 0);
             root.setBackgroundColor(BG);
+            if (Casa.on()) root.setBackground(Casa.wallpaper(getResources()));
         }
         // Diseño del inicio (Ajustes → Apariencia → Diseño del inicio)
         String dm = prefs.getString("dock_mode", "normal");
@@ -1899,6 +1907,8 @@ public class Main extends Activity {
         ox = sideDock && railLeft ? RAIL + 8 : 0;   // la barra lateral, por defecto del lado del reproductor (el del conductor)
         // compacta (2.17, Druids07): más baja que antes (500), con menos espacio arriba y abajo
         dockTop = sideDock ? dh : noDock ? 600 : compactDock ? 512 : 456;
+        // CasaOS: barra de apps un poco más baja, para que el mapa gane alto
+        if (Casa.on() && !premium && !sideDock && !noDock && !compactDock) dockTop = 470;
         cardH = sideDock ? dh - 80 : dockTop - 76;
         mapY = rowY = 64;
         mapH = cardH;
@@ -1924,7 +1934,7 @@ public class Main extends Activity {
         blp.gravity = Gravity.CENTER;
         root.addView(board, blp);
 
-        if (!sideDock && !noDock && !premium) {
+        if (!sideDock && !noDock && !premium && !Casa.on()) {
             // franja del dock a todo el ancho (aunque la pantalla no sea 1024x600)
             View dockBg = new View(this);
             dockBg.setBackgroundColor(DOCK);
@@ -2087,6 +2097,14 @@ public class Main extends Activity {
             return;
         }
         float content = 1024 + ex;
+        if (casaCols()) {
+            float colW = showCar || showPlayer ? 300 : 0;
+            carX = audX = ox + 16;
+            audW = 300;
+            mapX = ox + 16 + (colW > 0 ? colW + 12 : 0);
+            mapW = content - 32 - (colW > 0 ? colW + 12 : 0);
+            return;
+        }
         audW = showCar ? 248 : 300;
         float carW = showCar ? 300 : 0;
         float audSlot = showPlayer ? audW : 0;
@@ -2372,7 +2390,105 @@ public class Main extends Activity {
         catch (Throwable e) { fallback.run(); }
     }
 
+    /** Alto de la tarjeta del vehículo cuando comparte columna con el reproductor (CasaOS). */
+    private float casaCarH() { return (float) Math.floor((cardH - 10) * 0.55f); }
+
+    /** Vehículo compacto: foto a la izquierda, velocidad a la derecha y el mantenimiento abajo. */
+    private void buildCasaCarCard() {
+        final float H = casaCarH();
+        final FrameLayout card = card(carX, rowY, 300, H, CARD);
+        carCard = card;
+        final int speedo = carSpeed ? prefs.getInt("speedo", 0) : 0;
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        carTv = tv(prefs.getString("car_name", "Mi vehículo"), 16, TEXT, true);
+        Casa.head(carTv, s, FONT);
+        head.addView(carTv, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView chip = tv(prefs.getString("car_tag", ""), 11, Color.WHITE, true);
+        chipTv = chip;
+        chip.setPadding((int) (8 * s), (int) (3 * s), (int) (8 * s), (int) (3 * s));
+        chip.setBackground(round(RED, 8));
+        chip.setVisibility(prefs.getString("car_tag", "").trim().length() == 0 ? View.GONE : View.VISIBLE);
+        head.addView(chip);
+        place(card, head, 16, 10, 268, 24);
+
+        final float top = 38, bodyH = H - top - (oilHome ? 46 : 10), photoW = carSpeed ? 158 : 276;
+        Bitmap photo = CarPhoto.load(this);
+        if (photo != null) {
+            ImageView car = new ImageView(this);
+            boolean cutout = false;
+            try { cutout = CarPhoto.hasTransparency(photo); } catch (Throwable ignored) { }
+            if (cutout) car.setImageBitmap(photo);
+            else car.setImageBitmap(CarPhoto.cardCrop(photo, (int) (photoW * s), (int) (bodyH * s), 12 * s));
+            car.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Casa.gray(car);
+            place(card, car, 12, top, photoW, bodyH);
+            car.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { photoMenu(); return true; }
+            });
+        } else {
+            LinearLayout ph = new LinearLayout(this);
+            ph.setOrientation(LinearLayout.VERTICAL);
+            ph.setGravity(Gravity.CENTER);
+            ph.setBackground(round(INNER, 12));
+            ImageView ic = icon("directions_car", 48);
+            ic.setAlpha(0.45f);
+            ph.addView(ic, new LinearLayout.LayoutParams((int) (48 * s), (int) (48 * s)));
+            TextView t = tv("Toca para poner la foto de tu vehículo", 11, MUTED, false);
+            t.setSingleLine(false);
+            t.setMaxLines(2);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding((int) (8 * s), (int) (4 * s), (int) (8 * s), 0);
+            if (bodyH >= 100) ph.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            ph.setContentDescription(I18n.t("Toca para poner la foto de tu vehículo"));
+            place(card, ph, 12, top, photoW, bodyH);
+            ph.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { pickPhoto(); }
+            });
+        }
+
+        FrameLayout box = new FrameLayout(this);   // velocidad y GPS
+        place(card, box, 174, top, 118, bodyH);
+        if (!carSpeed) box.setVisibility(View.GONE);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        speedTv = tv("0", 52, TEXT, true);
+        speedTv.setGravity(Gravity.CENTER);
+        col.addView(speedTv, new LinearLayout.LayoutParams(-1, -2));
+        TextView kmh = tv(useMph() ? "mph" : "km/h", 13, MUTED, false);
+        kmh.setGravity(Gravity.CENTER);
+        col.addView(kmh, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout g = new LinearLayout(this);
+        g.setGravity(Gravity.CENTER);
+        g.setPadding(0, (int) (6 * s), 0, 0);
+        gpsDot = new View(this);
+        gpsDot.setBackground(round(MUTED, 4));
+        g.addView(gpsDot, new LinearLayout.LayoutParams((int) (8 * s), (int) (8 * s)));
+        gpsTv = tv("GPS", 11, MUTED, false);
+        gpsTv.setPadding((int) (6 * s), 0, 0, 0);
+        g.addView(gpsTv);
+        col.addView(g, new LinearLayout.LayoutParams(-1, -2));
+        carGauge = null;
+        if (speedo > 0) {   // velocímetro analógico o mixto en lugar del número
+            speedTv.setVisibility(View.GONE);
+            kmh.setVisibility(View.GONE);
+            carGauge = new Gauge(this, s);
+            carGauge.setColors(Casa.ink(), TEXT, SOFT);
+            carGauge.setUnit(useMph());
+            carGauge.setNumber(speedo == 2);
+            carGauge.setCompact(true);
+            place(box, carGauge, 0, 0, 118, bodyH - 20);
+            col.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        }
+        box.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        if (oilHome) buildOilStrip(card, 12, H - 42, 276, 32);
+        else { oilValTv = null; oilBar = null; oilBarBg = null; oilLblTv = null; oilIc = null; }
+        setGps(false, 0);
+    }
+
     private void buildCarCard() {
+        if (casaCols() && showCar && showPlayer) { buildCasaCarCard(); return; }
         final FrameLayout card = card(carX, rowY, 300, cardH, CARD);
         carCard = card;
         // barra de abajo compacta: la foto crece y la velocidad baja; sin velocidad (carros sin GPS) la foto llena el resto
@@ -2383,6 +2499,7 @@ public class Main extends Activity {
         final float gx = speedo > 0 ? 70 : 0;
         final float dy = cardH - 380 + (carSpeed ? 0 : 130) - gx;
         carTv = tv(prefs.getString("car_name", "Mi vehículo"), 20, TEXT, true);
+        if (Casa.on()) Casa.head(carTv, s, FONT);
         place(card, carTv, 20, 16, 260, 26);
         TextView chip = tv(prefs.getString("car_tag", ""), 11, Color.WHITE, true);
         chipTv = chip;
@@ -2400,6 +2517,7 @@ public class Main extends Activity {
             if (cutout) car.setImageBitmap(photo);
             else car.setImageBitmap(CarPhoto.cardCrop(photo, (int) (264 * s), (int) ((160 + dy) * s), 16 * s));
             car.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Casa.gray(car);
             place(card, car, 18, 78, 264, 160 + dy);
             car.setOnLongClickListener(new View.OnLongClickListener() {
                 public boolean onLongClick(View v) { photoMenu(); return true; }
@@ -3523,6 +3641,18 @@ public class Main extends Activity {
             mapClipView = clip;
         } else place(board, card, mapX, mapY, mapW, mapH);
         mapCardView = card;
+        if (Casa.on() && !premium) {
+            // mismo radio y borde que las demás tarjetas
+            card.setForeground(Casa.box(Main.CARD & 0x00FFFFFF, 20, s));
+            if (SDK >= 21) {
+                card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override public void getOutline(View v, android.graphics.Outline o) {
+                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Casa.radius() * s);
+                    }
+                });
+                card.setClipToOutline(true);
+            }
+        }
         // 2.35 «Mapa y video»: la tarjeta es un carrusel. La página del mapa lleva todo lo de siempre (botones, clima,
         // navegación); la del video, solo el video (sin el mapa de adorno: alrededor se ve el fondo del tema).
         // Mirage Glass: la ventana muestra el mapa o el celular (sin el carrusel de video)
@@ -3669,6 +3799,29 @@ public class Main extends Activity {
         });
         if (!prefs.getBoolean("map_live", true) || !"internal".equals(prefs.getString("nav_app", null))) goBtn.setVisibility(View.GONE);
         navSearchBtn = goBtn;
+        if (Casa.on() && !premium) {
+            // CasaOS: barra de búsqueda con lupa, siempre visible (con otra app de navegación, la abre)
+            goIc.setImageBitmap(Casa.lens((int) (32 * s)));
+            goIc.setColorFilter(MUTED);
+            goTv.setText(I18n.t("Buscar…"));
+            goTv.setTextColor(MUTED);
+            goTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16 * s * FONT);
+            goBtn.setBackground(round((CARD & 0x00FFFFFF) | 0xEB000000, Casa.mono() ? 14 : 22));
+            goBtn.setPadding((int) (16 * s), (int) (11 * s), (int) (16 * s), (int) (11 * s));
+            goBtn.setContentDescription(I18n.t("Buscar…"));
+            goBtn.setFocusable(true);
+            goBtn.setVisibility(View.VISIBLE);
+            navSearchBtn = null;
+            goBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openNavApp(); } });
+            goBtn.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { pickFor("nav_app", "Navegación"); return true; }
+            });
+            topRow.removeView(goBtn);
+            glp.leftMargin = 0;
+            glp.rightMargin = (int) (8 * s);
+            glp.width = (int) (Math.min(360, mapW * 0.5f) * s);
+            topRow.addView(goBtn, 0, glp);
+        }
         mapTagBox = topRow;
         // Mirage Glass: la ventana es angosta; arriba solo «Ir a…» (con la navegación integrada) y sin la etiqueta del GPS
         if (premium && Prem.mirage()) { tag.setVisibility(View.GONE); ((LinearLayout.LayoutParams) goBtn.getLayoutParams()).leftMargin = 0; }
@@ -3758,7 +3911,7 @@ public class Main extends Activity {
         if (premGauge || (!premium && !showCar && carSpeed && prefs.getBoolean("map_gauge", false))) {
             FrameLayout gb = new FrameLayout(this);
             mapGauge = new Gauge(this, s);
-            mapGauge.setColors(RED, TEXT, SOFT);
+            mapGauge.setColors(Casa.ink(), TEXT, SOFT);
             mapGauge.setUnit(useMph());
             mapGauge.setSmall(true);
             if (premGauge) mapGauge.setNumber(true);
@@ -4164,7 +4317,7 @@ public class Main extends Activity {
         b.setPadding((int) (12 * s), 0, (int) (8 * s), 0);
         Drawable d = ok ? appIcon(saved) : null;
         ImageView pic = d != null ? new ImageView(this) : icon("apps", 30);
-        if (d != null) pic.setImageDrawable(d);
+        if (d != null) { pic.setImageDrawable(d); Casa.gray((ImageView) pic); }
         b.addView(pic, new LinearLayout.LayoutParams((int) (34 * s), (int) (34 * s)));
         TextView title = tv(ok ? labelOf(saved) : "Elegir app", 15, TEXT, true);
         title.setSingleLine(true);
@@ -4507,21 +4660,48 @@ public class Main extends Activity {
     }
 
     private void buildAudioCard() {
-        final FrameLayout card = card(audX, rowY, audW, cardH, CARD);
+        // CasaOS: en la misma columna, debajo del vehículo
+        final boolean casaMini = casaCols() && showCar && showPlayer;
+        final float audY = casaMini ? rowY + casaCarH() + 10 : rowY, audH = casaMini ? cardH - casaCarH() - 10 : cardH;
+        final FrameLayout card = card(audX, audY, audW, audH, CARD);
         // contenido centrado: la tarjeta es más ancha sin la del vehículo y más alta con la barra compacta
         final float dx = (audW - 248) / 2, dy = (cardH - 380) / 2;
         final TextView audioLbl = tv("AUDIO", 11, MUTED, true);
-        placeWrap(card, audioLbl, 18, 14);
-        sourceTv = tv("", 11, RED, true);
+        if (Casa.on()) {
+            audioLbl.setText(I18n.t("Música"));
+            Casa.head(audioLbl, s, FONT);
+        }
+        placeWrap(card, audioLbl, 18, casaMini ? 10 : 14);
+        sourceTv = tv("", 11, Casa.on() ? MUTED : RED, true);
         sourceTv.setGravity(Gravity.RIGHT);
         sourceTv.setSingleLine(true);
         sourceTv.setPadding(0, 0, (int) (4 * s), 0);   // la última letra en negrita se recortaba en Android 11
         place(card, sourceTv, 70, 14, audW - 88, 18);   // ancho de sobra: en Android 11 «BLUETOOTH» salía cortado
         playerArt = new PlayerArt(this, s, asset("ic/music_note.png"));
+        Casa.grayLayer(playerArt);
+        final int playBg = Casa.on() && !Casa.graphite() ? Color.WHITE : RED;
         // Tarjeta alta (barra lateral): diseño vertical que llena el alto en vez de dejar espacio vacío (Andrés, Picanto)
         tallPlayer = cardH - 380 >= 60 || shortVertical;   // vertical bajo: el mismo diseño, calculado con el alto real
         final View prev, play, next;
-        if (vertical && cardH < 240) {
+        if (casaMini) {
+            tallPlayer = false;
+            float A = Math.min(76, audH - 100), tx = 14 + A + 12, tw = audW - tx - 14;
+            float ps = 52, bs = 44, gap = 18, yb = audH - ps - 10;
+            place(card, playerArt, 14, 32, A, A);
+            trackTv = tv("Nada sonando", 17, TEXT, true);
+            place(card, trackTv, tx, 36, tw, 24);
+            artistTv = tv("Radio, Bluetooth o USB", 13, MUTED, false);
+            place(card, artistTv, tx, 61, tw, 20);
+            timePosTv = tv("", 12, MUTED, false);
+            place(card, timePosTv, tx, 82, tw, 18);
+            prev = circleIcon("skip_previous", bs, bs / 2, BTN);
+            play = circleIcon("play_arrow", ps, ps * 0.47f, playBg);
+            next = circleIcon("skip_next", bs, bs / 2, BTN);
+            float x0 = (audW - (bs * 2 + ps + gap * 2)) / 2;
+            place(card, prev, x0, yb + (ps - bs) / 2, bs, bs);
+            place(card, play, x0 + bs + gap, yb, ps, ps);
+            place(card, next, x0 + bs + gap + ps + gap, yb + (ps - bs) / 2, bs, bs);
+        } else if (vertical && cardH < 240) {
             // Franja ancha (vertical sin la tarjeta del vehículo): carátula a la izquierda, canción al centro y
             // botones grandes a la derecha
             tallPlayer = false;
@@ -4539,7 +4719,7 @@ public class Main extends Activity {
             timePosTv = tv("", 13, MUTED, false);
             place(card, timePosTv, tx, 108, tw, 20);
             prev = circleIcon("skip_previous", bs, bs / 2, BTN);
-            play = circleIcon("play_arrow", ps, ps * 0.47f, RED);
+            play = circleIcon("play_arrow", ps, ps * 0.47f, playBg);
             next = circleIcon("skip_next", bs, bs / 2, BTN);
             place(card, prev, bx, (cardH - bs) / 2, bs, bs);
             place(card, play, bx + bs + gap, (cardH - ps) / 2, ps, ps);
@@ -4568,7 +4748,7 @@ public class Main extends Activity {
             timePosTv.setGravity(Gravity.CENTER_HORIZONTAL);
             place(card, timePosTv, 18, yt, audW - 36, 18);
             prev = circleIcon("skip_previous", bs, bs / 2, BTN);
-            play = circleIcon("play_arrow", ps, ps * 0.47f, RED);
+            play = circleIcon("play_arrow", ps, ps * 0.47f, playBg);
             next = circleIcon("skip_next", bs, bs / 2, BTN);
             float x0 = (audW - (bs * 2 + ps + gap * 2)) / 2;
             place(card, prev, x0, yb + (ps - bs) / 2, bs, bs);
@@ -4589,13 +4769,14 @@ public class Main extends Activity {
         place(card, timePosTv, 14, 264 + dy, audW - 28, 20);
         // botones más grandes (antes 52/64): se tocan mejor con el carro en marcha
         prev = circleIcon("skip_previous", 60, 30, BTN);
-        play = circleIcon("play_arrow", 74, 36, RED);
+        play = circleIcon("play_arrow", 74, 36, playBg);
         next = circleIcon("skip_next", 60, 30, BTN);
         place(card, prev, 20 + dx, 300 + dy, 60, 60);
         place(card, play, 87 + dx, 293 + dy, 74, 74);
         place(card, next, 168 + dx, 300 + dy, 60, 60);
         }
         playIc = (ImageView) ((FrameLayout) play).getChildAt(0);
+        if (playBg == Color.WHITE) playIc.setColorFilter(Color.BLACK);
         final View.OnClickListener goPrev = mediaClick(KeyEvent.KEYCODE_MEDIA_PREVIOUS), goNext = mediaClick(KeyEvent.KEYCODE_MEDIA_NEXT);
         prev.setOnClickListener(goPrev);
         play.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
@@ -4831,7 +5012,47 @@ public class Main extends Activity {
     }
 
     /** Ícono de la barra clásica: cuadro redondeado de color; el ícono de una app lo llena entero. */
+    /** CasaOS: cuadro grande (radio 22 %) para todo; en Mono sin color y con borde fino. */
+    private View casaTile(String id, Drawable appIc, float d) {
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g;
+        if (appIc == null && !Casa.mono()) {
+            int[] c = tileColors(id);
+            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, c);
+        } else {
+            g = new GradientDrawable();
+            g.setColor(Casa.mono() ? 0xFF0E0E10 : Casa.graphite() ? 0xFF2C2C2F : 0x2EFFFFFF);
+            g.setStroke(Math.max(1, Math.round(s)), Casa.edge());
+        }
+        g.setCornerRadius(d * 0.22f * s);
+        f.setBackground(g);
+        // sombra suave (no en Vibrancy: bajo un vidrio se vería gris)
+        if (SDK >= 21 && Casa.graphite()) f.setElevation(5 * s);
+        ImageView iv = appIc != null ? new ImageView(this) : icon(dockFn(id)[2], d * 0.5f);
+        if (appIc != null) {
+            iv.setImageDrawable(appIc);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Casa.gray(iv);
+        } else iv.setColorFilter(Color.WHITE);
+        int in = (int) (d * (appIc != null ? 0.74f : 0.5f) * s);
+        f.addView(iv, new FrameLayout.LayoutParams(in, in, Gravity.CENTER));
+        return f;
+    }
+
+    private static int[] tileColors(String id) {
+        if ("radio".equals(id)) return new int[]{0xFFFF9A4D, 0xFFF4622A};
+        if ("bt".equals(id)) return new int[]{0xFF4DA3FF, 0xFF1C6FE0};
+        if ("cam".equals(id)) return new int[]{0xFFB07CFF, 0xFF7B46E0};
+        if ("web".equals(id)) return new int[]{0xFF35D0C0, 0xFF0F9C9A};
+        if ("files".equals(id)) return new int[]{0xFFFFC94D, 0xFFF09A14};
+        if ("settings".equals(id)) return new int[]{0xFF9AA5B5, 0xFF5E6A7D};
+        if ("music".equals(id)) return new int[]{0xFFFF6B8F, 0xFFE0325F};
+        if ("nav".equals(id) || "nav_home".equals(id) || "nav_work".equals(id)) return new int[]{0xFF5FD97A, 0xFF22A447};
+        return new int[]{0xFF7C8CFF, 0xFF4A56D6};
+    }
+
     private View dockTile(String id, Drawable appIc, float d) {
+        if (Casa.on()) return casaTile(id, appIc, d);
         FrameLayout f = new FrameLayout(this);
         int in;
         if (appIc != null) {
@@ -4842,17 +5063,7 @@ public class Main extends Activity {
             f.addView(iv, new FrameLayout.LayoutParams(in, in, Gravity.CENTER));
             return f;
         }
-        int a, z;
-        if ("radio".equals(id)) { a = 0xFFFF9A4D; z = 0xFFF4622A; }
-        else if ("bt".equals(id)) { a = 0xFF4DA3FF; z = 0xFF1C6FE0; }
-        else if ("cam".equals(id)) { a = 0xFFB07CFF; z = 0xFF7B46E0; }
-        else if ("web".equals(id)) { a = 0xFF35D0C0; z = 0xFF0F9C9A; }
-        else if ("files".equals(id)) { a = 0xFFFFC94D; z = 0xFFF09A14; }
-        else if ("settings".equals(id)) { a = 0xFF9AA5B5; z = 0xFF5E6A7D; }
-        else if ("music".equals(id)) { a = 0xFFFF6B8F; z = 0xFFE0325F; }
-        else if ("nav".equals(id) || "nav_home".equals(id) || "nav_work".equals(id)) { a = 0xFF5FD97A; z = 0xFF22A447; }
-        else { a = 0xFF7C8CFF; z = 0xFF4A56D6; }
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{a, z});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, tileColors(id));
         g.setCornerRadius(d * 0.26f * s);
         f.setBackground(g);
         ImageView iv = icon(dockFn(id)[2], d * 0.52f);
@@ -4911,6 +5122,7 @@ public class Main extends Activity {
             Drawable appIc = t.startsWith("app:") ? appIcon(t.substring(4)) : bound != null ? appIcon(bound) : appStyle ? fnAppIcon(t.substring(3)) : null;
             if (!premium) {
                 b.addView(dockTile(t.startsWith("fn:") ? t.substring(3) : dockDefault(i), appIc, cs), new LinearLayout.LayoutParams((int) (cs * s), (int) (cs * s)));
+                if (Casa.graphite()) { b.setClipChildren(false); b.setClipToPadding(false); }
             } else if (appIc != null) {
                 FrameLayout f = new FrameLayout(this);
                 GradientDrawable g = new GradientDrawable();
@@ -4929,7 +5141,7 @@ public class Main extends Activity {
                 b.addView(circleIcon(dockFn(id)[2], cs, cs * 0.44f, CIRCLE), new LinearLayout.LayoutParams((int) (cs * s), (int) (cs * s)));
             }
             if (dockLabels) {
-                TextView l = tv(dockName(i), lblSize, SOFT, false);
+                TextView l = tv(dockName(i), lblSize, Casa.on() ? TEXT : SOFT, false);
                 l.setGravity(Gravity.CENTER_HORIZONTAL);
                 l.setSingleLine(true);
                 l.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -7507,6 +7719,7 @@ public class Main extends Activity {
         }
         f.setTag(String.valueOf(winPkg()));
         ImageView iv = new ImageView(this);
+        Casa.gray(iv);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (34 * s), (int) (34 * s));
         lp.gravity = Gravity.CENTER;
@@ -14181,6 +14394,7 @@ public class Main extends Activity {
     }
 
     private GradientDrawable round(int color, float r) {
+        if (Casa.isCard(color)) return Casa.box(color, r, s);
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(r * s);
@@ -15558,7 +15772,7 @@ public class Main extends Activity {
     }
 
     private void applyAccent() {
-        RED = prefs.getInt("accent", 0xFFFE3211);
+        RED = Casa.on() ? Casa.accent() : prefs.getInt("accent", 0xFFFE3211);
         Cobalto.acc = prefs.getBoolean("cobalto_accent", false) ? RED : 0;   // 2.50 (#130)
         int r = (RED >> 16) & 255, g = (RED >> 8) & 255, b = RED & 255;
         int br = (BG >> 16) & 255, bgc = (BG >> 8) & 255, bb = BG & 255, pct = LIGHT ? 16 : 18;
@@ -16083,6 +16297,8 @@ public class Main extends Activity {
     private void applyTheme() {
         String mode = prefs.getString("theme", "dark");
         LIGHT = !themeDark(mode);
+        Casa.style = casaWanted();
+        if (Casa.on()) LIGHT = false;   // los estilos CasaOS son oscuros
         MAP_LIGHT = mapLight();
         MAP_STYLE = MAP_LIGHT ? MapStyle.day(prefs) : MapStyle.night(prefs);
         if (LIGHT) {
@@ -16092,7 +16308,27 @@ public class Main extends Activity {
             BG = 0xFF15171C; CARD = 0xFF1E2128; INNER = 0xFF262A33; BTN = 0xFF2A2E37; DOCK = 0xFF0D0E11;
             TEXT = 0xFFF2F3F5; MUTED = 0xFF8B9099; SOFT = 0xFFC5C8CE; CIRCLE = 0xFF23262E; ICON = 0xFFFFFFFF;
         }
+        Casa.palette();
     }
+
+    // ── estilos CasaOS del tema clásico (ver Casa) ──
+
+    private String casaWanted() {
+        if (premiumActive()) return Casa.OFF;
+        String v = prefs.getString(Casa.PREF, Casa.MONO);
+        return Casa.known(v) ? v : Casa.MONO;
+    }
+
+    /** Elegir un estilo (también «off», el clásico como estaba) quita el tema premium. */
+    private void applyCasa(String id) {
+        prefs.edit().putString(Casa.PREF, id).remove("premium_theme").apply();
+        applyThemeNow();
+        applyAccent();
+        rebuild();
+    }
+
+    /** CasaOS en horizontal: columna de widgets a la izquierda y el mapa en todo lo demás. */
+    private boolean casaCols() { return Casa.on() && !premium && !vertical && !sideDock && showMap; }
 
     // ── Espera antes de cambiar de tema (Auto, Sistema y Luces) ──
     // Caso típico: de noche, al apagar el carro se apagan las luces y la pantalla pasaba a claro de golpe.
@@ -16795,10 +17031,10 @@ public class Main extends Activity {
             it.setPadding((int) (12 * s), 0, (int) (8 * s), 0);
             if (sel) it.setBackground(round(RED_DARK, 12));
             ImageView ic = icon(CAT_ICONS[i], 20);
-            if (sel) ic.setColorFilter(RED);
+            if (sel) ic.setColorFilter(Casa.ink());
             else if (ICON == 0xFFFFFFFF) ic.setAlpha(0.7f);
             it.addView(ic, new LinearLayout.LayoutParams((int) (20 * s), (int) (20 * s)));
-            TextView lt = tv(CAT_NAMES[i], 14, sel ? RED : SOFT, sel);
+            TextView lt = tv(CAT_NAMES[i], 14, sel ? Casa.ink() : SOFT, sel);
             lt.setPadding((int) (12 * s), 0, 0, 0);
             it.addView(lt);
             // un poco más bajas desde la 2.42 para que quepan los títulos de los grupos
@@ -16877,11 +17113,11 @@ public class Main extends Activity {
             it.setPadding((int) (14 * s), 0, (int) (16 * s), 0);
             it.setBackground(round(sel ? RED_DARK : CARD, 16));
             ImageView ic = icon(CAT_ICONS[i], 20);
-            if (sel) ic.setColorFilter(RED);
+            if (sel) ic.setColorFilter(Casa.ink());
             else if (ICON == 0xFFFFFFFF) ic.setAlpha(0.7f);
             it.addView(ic, new LinearLayout.LayoutParams((int) (20 * s), (int) (20 * s)));
             if (i > 0) {   // «Volver al inicio» es solo la flecha
-                TextView lt = tv(CAT_NAMES[i], 14, sel ? RED : SOFT, sel);
+                TextView lt = tv(CAT_NAMES[i], 14, sel ? Casa.ink() : SOFT, sel);
                 lt.setPadding((int) (10 * s), 0, 0, 0);
                 it.addView(lt);
             }
@@ -16994,15 +17230,30 @@ public class Main extends Activity {
             o.setText(o.getText() + " ");
             o.setEllipsize(null);
             o.setPadding((int) (16 * s), (int) (7 * s), (int) (13 * s), (int) (7 * s));
-            if (on) o.setBackground(round(RED, 15));
+            if (on) o.setBackground(round(Casa.segment(), 15));
             o.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { cb.on(idx); } });
             g.addView(o);
         }
         return g;
     }
 
+    /** Selector del estilo CasaOS del tema clásico. */
+    private void secCasa(LinearLayout body) {
+        LinearLayout c = section(body, "Estilo CasaOS");
+        IntCb cb = new IntCb() { public void on(int i) {
+            applyCasa(Casa.IDS[i]);
+            showSettings(C_STYLE);
+        }};
+        int sel = java.util.Arrays.asList(Casa.IDS).indexOf(casaWanted());
+        if (premiumActive()) sel = -1;
+        String title = "Estilo", sub = "Para el tema clásico. Siempre oscuro y con su propio color de acento";
+        if (vertical) choice(c, title, sub, Casa.NAMES, Math.max(0, sel), cb);
+        else segmented(c, title, sub, Casa.NAMES, sel, cb);
+    }
+
     private void catStyle(LinearLayout body) {
         secThemeOwn(body);   // 2.42: lo propio del tema premium puesto (antes en Pantalla de inicio)
+        secCasa(body);
         TextView intro = tv("Cambia el aspecto de la pantalla de inicio con un toque. Puedes seguir ajustando cada detalle en las demás secciones.", 13, MUTED, false);
         multiLine(intro);
         intro.setPadding((int) (6 * s), 0, (int) (6 * s), (int) (10 * s));
@@ -17105,6 +17356,7 @@ public class Main extends Activity {
     private LinearLayout section(LinearLayout body, String name) {
         TextView h2 = tv(I18n.t(name).toUpperCase(I18n.loc), 11, MUTED, true);
         h2.setPadding((int) (6 * s), (int) (10 * s), 0, (int) (8 * s));
+        if (Casa.mono() && SDK >= 21) h2.setLetterSpacing(0.14f);
         body.addView(h2);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -17188,7 +17440,7 @@ public class Main extends Activity {
             o.setText(o.getText() + " ");
             o.setEllipsize(null);
             o.setPadding((int) (15 * s), (int) (7 * s), (int) (12 * s), (int) (7 * s));
-            if (i == sel) o.setBackground(round(RED, 15));
+            if (i == sel) o.setBackground(round(Casa.segment(), 15));
             o.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { cb.on(idx); } });
             g.addView(o);
         }
@@ -17198,11 +17450,11 @@ public class Main extends Activity {
     private void toggle(LinearLayout card, String title, String sub, final boolean on, final IntCb cb) {
         LinearLayout r = rowBase(card, title, sub);
         FrameLayout sw = new FrameLayout(this);
-        sw.setBackground(round(on ? RED : BTN, 14));
+        sw.setBackground(round(on ? Casa.ink() : BTN, 14));
         View knob = new View(this);
         GradientDrawable k = new GradientDrawable();
         k.setShape(GradientDrawable.OVAL);
-        k.setColor(Color.WHITE);
+        k.setColor(on && Casa.on() && !Casa.graphite() ? Color.BLACK : Color.WHITE);
         knob.setBackground(k);
         FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams((int) (22 * s), (int) (22 * s));
         klp.gravity = (on ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL;
@@ -20590,6 +20842,7 @@ public class Main extends Activity {
                 }
                 ResolveInfo r = shown.get(p);
                 showIcon(im, r, (int) (icon * uiS));
+                Casa.gray(im);
                 lb.setText(nameOf(r));
                 return cell;
             }

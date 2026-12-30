@@ -35,10 +35,10 @@ public class PlayerArt extends View {
         ring.setColor(Main.BTN);
         ring.setStrokeWidth(4 * s);
         prog.setStyle(Paint.Style.STROKE);
-        prog.setColor(Main.RED);
+        prog.setColor(Casa.ink());
         prog.setStrokeWidth(4 * s);
         prog.setStrokeCap(Paint.Cap.ROUND);
-        knob.setColor(Main.RED);
+        knob.setColor(Casa.ink());
         bg.setColor(Main.INNER);
     }
 

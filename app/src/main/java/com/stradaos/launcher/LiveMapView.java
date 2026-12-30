@@ -2227,7 +2227,7 @@ public class LiveMapView extends View {
     }
 
     private void drawMarker(Canvas c, float x, float y, boolean rotated) {
-        halo.setColor((Main.RED & 0x00FFFFFF) | 0x40000000);
+        halo.setColor((Casa.ink() & 0x00FFFFFF) | 0x40000000);
         c.save();
         // 2.47.2 (#104): con la vista 3D la flecha y su halo se acuestan sobre la calle (se aplastan con la misma
         // inclinación del mapa) en vez de verse flotando; en 2D, todo igual que siempre
@@ -2242,7 +2242,7 @@ public class LiveMapView extends View {
         tri.lineTo(x - 10 * s, y + 11 * s);
         tri.close();
         arrow.setStyle(Paint.Style.FILL);
-        arrow.setColor(Main.RED);
+        arrow.setColor(Casa.ink());
         c.drawPath(tri, arrow);
         arrow.setStyle(Paint.Style.STROKE);
         arrow.setStrokeWidth(2 * s);
