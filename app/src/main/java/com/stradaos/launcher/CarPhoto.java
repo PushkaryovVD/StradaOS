@@ -292,9 +292,20 @@ public class CarPhoto {
         }
     }
 
+    /** Фото, выбранное пользователем (не картинка по умолчанию). */
+    static boolean hasCustom(Context ctx) {
+        return new File(ctx.getFilesDir(), FILE).exists();
+    }
+
+    /** Фото пользователя, а если его нет, встроенный Jetour X70 Plus. */
     public static Bitmap load(Context ctx) {
         File f = new File(ctx.getFilesDir(), FILE);
-        if (!f.exists()) return null;
+        if (!f.exists()) {
+            try {
+                InputStream in = ctx.getAssets().open("car_default.png");
+                try { return BitmapFactory.decodeStream(in); } finally { in.close(); }
+            } catch (Throwable e) { return null; }
+        }
         try { return BitmapFactory.decodeFile(f.getAbsolutePath()); } catch (Throwable e) { return null; }
     }
 

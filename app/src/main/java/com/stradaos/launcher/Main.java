@@ -15648,7 +15648,7 @@ public class Main extends Activity {
     private static final int REQ_PHOTO = 41;
 
     private void photoMenu() {
-        final boolean has = CarPhoto.load(this) != null;
+        final boolean has = CarPhoto.hasCustom(this);
         String[] opts = has ? new String[]{"Elegir otra foto", "Quitar la foto"} : new String[]{"Elegir foto"};
         new TB(this, dlg())
             .setTitle("Foto del vehículo")
@@ -17237,7 +17237,7 @@ public class Main extends Activity {
         row(c, "Nombre del vehículo", null, prefs.getString("car_name", "Mi vehículo"), edit("car_name", "Nombre del vehículo", "Mi vehículo"));
         row(c, "Etiqueta", "Versión o placa. Déjala vacía para ocultarla", prefs.getString("car_tag", ""), edit("car_tag", "Etiqueta (vacío para ocultarla)", ""));
         LinearLayout f = section(body, "Foto");
-        row(f, "Foto del vehículo", "Se usa tal cual; si quieres, le puedes quitar el fondo", CarPhoto.load(this) != null ? "Configurada" : "Sin foto",
+        row(f, "Foto del vehículo", "Se usa tal cual; si quieres, le puedes quitar el fondo", CarPhoto.hasCustom(this) ? "Configurada" : "Jetour X70 Plus",
             new Runnable() { public void run() { photoMenu(); } });
         LinearLayout un = section(body, "Unidades");
         String su = prefs.getString("speed_unit", "auto");
